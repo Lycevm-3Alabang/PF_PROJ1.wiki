@@ -1,4 +1,4 @@
-# Service Layer - Shoe Inventory Management System
+
 
 ## Learning Objectives
 By the end of this lesson, students will understand:
@@ -517,6 +517,200 @@ private ShoeDto MapToShoeDto(Shoe shoe)
         IsActive = shoe.IsActive,
         CreatedDate = shoe.CreatedDate,
         ColorVariations = shoe.ColorVariations.Select(MapToColorVariationDto).ToList()
+    };
+}
+```
+
+---
+
+## Lesson 7.5: Purchase Order DTOs and Service Extension
+
+### 7.5.1 Purchase Order DTOs (Add to existing DTOs folder)
+
+**Add these DTO classes to `DTOs/ShoeDto.cs` (do not create separate files):**
+
+```csharp
+// Purchase Order DTOs - Add these to existing ShoeDto.cs file
+
+// DTO for displaying purchase order information
+public class PurchaseOrderDto
+{
+    public int Id { get; set; }
+    public string OrderNumber { get; set; } = string.Empty;
+    public int SupplierId { get; set; }
+    public string SupplierName { get; set; } = string.Empty;
+    public DateTime OrderDate { get; set; }
+    public DateTime? ExpectedDate { get; set; }
+    public string Status { get; set; } = string.Empty; // OrderStatus enum as string
+    public decimal TotalAmount { get; set; }
+    public List<PurchaseOrderItemDto> Items { get; set; } = new();
+    
+    // Calculated properties for business logic
+    public int TotalItemsOrdered => Items.Sum(item => item.QuantityOrdered);
+    public int TotalItemsReceived => Items.Sum(item => item.QuantityReceived);
+    public bool IsFullyReceived => Items.All(item => item.QuantityReceived >= item.QuantityOrdered);
+    public decimal AverageUnitCost => Items.Any() ? Items.Average(item => item.UnitCost) : 0;
+}
+
+public class PurchaseOrderItemDto
+{
+    public int Id { get; set; }
+    public int PurchaseOrderId { get; set; }
+    public int ShoeColorVariationId { get; set; }
+    public string ShoeName { get; set; } = string.Empty;
+    public string ShoeColorName { get; set; } = string.Empty;
+    public int QuantityOrdered { get; set; }
+    public int QuantityReceived { get; set; }
+    public decimal UnitCost { get; set; }
+    
+    // Calculated properties
+    public int QuantityPending => QuantityOrdered - QuantityReceived;
+    public decimal LineTotal => QuantityOrdered * UnitCost;
+    public bool IsFullyReceived => QuantityReceived >= QuantityOrdered;
+}
+
+// DTO for creating new purchase orders with validation
+public class CreatePurchaseOrderDto
+{
+    [Required(ErrorMessage = "Order number is required")]
+    [StringLength(20, MinimumLength = 5, ErrorMessage = "Order number must be between 5 and 20 characters")]
+    public string OrderNumber { get; set; } = string.Empty;
+    
+    [Required(ErrorMessage = "Supplier is required")]
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a valid supplier")]
+    public int SupplierId { get; set; }
+    
+    public DateTime? ExpectedDate { get; set; }
+    
+    [Required(ErrorMessage = "At least one item is required")]
+    [MinLength(1, ErrorMessage = "Purchase order must have at least one item")]
+    public List<CreatePurchaseOrderItemDto> Items { get; set; } = new();
+}
+
+public class CreatePurchaseOrderItemDto
+{
+    [Required(ErrorMessage = "Shoe color variation is required")]
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a valid shoe color variation")]
+    public int ShoeColorVariationId { get; set; }
+    
+    [Required(ErrorMessage = "Quantity is required")]
+    [Range(1, 9999, ErrorMessage = "Quantity must be between 1 and 9999")]
+    public int QuantityOrdered { get; set; }
+    
+    [Required(ErrorMessage = "Unit cost is required")]
+    [Range(0.01, 99999.99, ErrorMessage = "Unit cost must be between $0.01 and $99,999.99")]
+    public decimal UnitCost { get; set; }
+}
+```
+
+### 7.5.2 Extended Service Interface (Add to IShoeService.cs)
+
+**Add these methods to the existing `IShoeService` interface:**
+
+```csharp
+// Purchase Order operations - Add these to existing IShoeService interface
+Task<IEnumerable<PurchaseOrderDto>> GetAllPurchaseOrdersAsync();
+Task<PurchaseOrderDto?> GetPurchaseOrderByIdAsync(int id);
+Task<IEnumerable<PurchaseOrderDto>> GetPurchaseOrdersByStatusAsync(string status);
+Task<PurchaseOrderDto> CreatePurchaseOrderAsync(CreatePurchaseOrderDto createDto);
+Task<bool> UpdatePurchaseOrderStatusAsync(int orderId, string newStatus);
+Task<bool> ProcessPurchaseOrderReceiptAsync(int orderId, List<PurchaseOrderItemReceiptDto> receipts);
+
+// Helper DTO for receiving items
+public class PurchaseOrderItemReceiptDto
+{
+    public int OrderItemId { get; set; }
+    public int QuantityReceived { get; set; }
+}
+```
+
+### 7.5.3 Service Implementation Example (Add to ShoeService.cs)
+
+**Add these methods to the existing `ShoeService` class:**
+
+```csharp
+// Purchase Order methods - Add these to existing ShoeService class
+
+public async Task<IEnumerable<PurchaseOrderDto>> GetAllPurchaseOrdersAsync()
+{
+    // TODO: IMPLEMENT THIS METHOD
+    // Hint 1: Use DbContext to get all PurchaseOrders with Include for Supplier and Items
+    // Hint 2: Use ThenInclude to also load ShoeColorVariation and Shoe for each item
+    // Hint 3: Map each PurchaseOrder entity to PurchaseOrderDto using helper method
+    throw new NotImplementedException();
+}
+
+public async Task<PurchaseOrderDto?> GetPurchaseOrderByIdAsync(int id)
+{
+    // TODO: IMPLEMENT THIS METHOD
+    // Hint: Similar to GetAllPurchaseOrdersAsync but filter by id using FirstOrDefaultAsync
+    throw new NotImplementedException();
+}
+
+public async Task<PurchaseOrderDto> CreatePurchaseOrderAsync(CreatePurchaseOrderDto createDto)
+{
+    // TODO: IMPLEMENT THIS METHOD
+    // Hint 1: Create new PurchaseOrder entity from CreatePurchaseOrderDto
+    // Hint 2: Set OrderDate = DateTime.UtcNow and Status = OrderStatus.Pending
+    // Hint 3: Calculate TotalAmount by summing all item costs (QuantityOrdered * UnitCost)
+    // Hint 4: Create PurchaseOrderItem entities for each item in the DTO
+    // Hint 5: Use DbContext to save, then map back to DTO
+    throw new NotImplementedException();
+}
+
+public async Task<bool> ProcessPurchaseOrderReceiptAsync(int orderId, List<PurchaseOrderItemReceiptDto> receipts)
+{
+    // TODO: IMPLEMENT THIS METHOD
+    // Hint 1: Load the PurchaseOrder with all Items and ShoeColorVariations
+    // Hint 2: For each receipt, update the corresponding OrderItem's QuantityReceived
+    // Hint 3: Update the ShoeColorVariation's StockQuantity by adding QuantityReceived
+    // Hint 4: If all items are fully received, update PurchaseOrder Status to "Received"
+    // Hint 5: Use DbContext transaction for data integrity
+    throw new NotImplementedException();
+}
+
+// Helper method for mapping (students need to implement)
+private PurchaseOrderDto MapToPurchaseOrderDto(PurchaseOrder purchaseOrder)
+{
+    // TODO: IMPLEMENT THIS HELPER METHOD
+    // Map all properties from PurchaseOrder entity to PurchaseOrderDto
+    // Include mapping for Supplier name and all Items
+    throw new NotImplementedException();
+}
+
+private PurchaseOrderItemDto MapToPurchaseOrderItemDto(PurchaseOrderItem item)
+{
+    // TODO: IMPLEMENT THIS HELPER METHOD
+    // Map all properties from PurchaseOrderItem entity to PurchaseOrderItemDto
+    // Include ShoeName and ShoeColorName from navigation properties
+    throw new NotImplementedException();
+}
+```
+
+### 7.5.4 Implementation Guidelines
+
+**Key Business Rules for Purchase Orders:**
+1. **Order Numbers must be unique** - Check before creating
+2. **TotalAmount calculation** - Sum of all (QuantityOrdered × UnitCost)
+3. **Status progression** - Pending → Confirmed → Shipped → Received → Cancelled
+4. **Stock updates** - Only update stock when items are received, not when ordered
+5. **Partial receipts** - Allow receiving partial quantities over multiple transactions
+
+**Mapping Implementation Example:**
+```csharp
+private PurchaseOrderDto MapToPurchaseOrderDto(PurchaseOrder purchaseOrder)
+{
+    return new PurchaseOrderDto
+    {
+        Id = purchaseOrder.Id,
+        OrderNumber = purchaseOrder.OrderNumber,
+        SupplierId = purchaseOrder.SupplierId,
+        SupplierName = purchaseOrder.Supplier?.Name ?? "Unknown Supplier",
+        OrderDate = purchaseOrder.OrderDate,
+        ExpectedDate = purchaseOrder.ExpectedDate,
+        Status = purchaseOrder.Status.ToString(),
+        TotalAmount = purchaseOrder.TotalAmount,
+        Items = purchaseOrder.Items.Select(MapToPurchaseOrderItemDto).ToList()
     };
 }
 ```

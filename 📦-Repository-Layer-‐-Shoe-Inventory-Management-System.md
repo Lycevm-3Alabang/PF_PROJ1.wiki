@@ -1,5 +1,5 @@
 # 📦 Repository Layer - Shoe Inventory Management System
-
+ Repository Layer - Shoe Inventory Management System
 ## 🎯 Learning Objectives
 By the end of this lesson, students will understand:
 - Data access layer for inventory management systems

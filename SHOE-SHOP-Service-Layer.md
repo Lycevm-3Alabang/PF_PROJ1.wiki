@@ -1,1298 +1,618 @@
-# Service Layer - Complete Lesson Plan & Discussion
+# Service Layer - Shoe Inventory Management System
 
 ## Learning Objectives
 By the end of this lesson, students will understand:
-- Service layer fundamentals and responsibilities
-- Business logic encapsulation and separation
-- Data Transfer Objects (DTOs) design and implementation
-- Service pattern theory and practical application
-- Input validation and business rule enforcement
-- Orchestration of multiple data operations
-- Error handling and exception management
-- Configuration injection and environment-aware logic
-- Polymorphism in service implementations
-- Testing strategies for business logic
+- Service layer responsibilities in 3-tier architecture
+- Data Transfer Objects (DTOs) vs Entity models
+- Validation annotations for user input
+- Business logic implementation
+- Service layer testing and debugging
+- Dependency injection and service registration
+- Country-based configuration (SQLite vs In-Memory)
 
 ---
 
-## Lesson 1: Introduction to Service Layer
+## Lesson 1: Understanding Service Layer Architecture
 
-### 1.1 What is a Service Layer?
+### 1.1 Service Layer Purpose
 
-The **Service Layer** acts as a **facade** that encapsulates business logic and provides a simplified interface for the presentation layer. It sits between the controllers and the data access layer.
+The Service Layer acts as a bridge between:
+- **Controllers** (Web Layer) - Handle HTTP requests/responses
+- **Repository** (Data Layer) - Handle database operations
 
-#### Key Responsibilities:
-- **Business Logic**: Implementation of business rules and calculations
-- **Validation**: Input validation and business rule enforcement
-- **Orchestration**: Coordinating multiple repository operations
-- **Data Transformation**: Converting between DTOs and domain models
-- **Transaction Management**: Ensuring business operations are atomic
-- **Security**: Authorization and business-level security checks
+**Service Layer Responsibilities:**
+- Business logic implementation
+- Data validation
+- Entity-to-DTO mapping
+- Exception handling
+- Logging business operations
+- Configuration management
 
-#### Why Need a Service Layer?
-```
-Without Service Layer:
-Controller → Repository → Database
-❌ Business logic scattered in controllers
-❌ Hard to reuse business operations
-❌ Difficult to test business rules
-❌ Controllers become fat and complex
+### 1.2 Critical Distinction: Repository Entities vs Service DTOs
 
-With Service Layer:
-Controller → Service → Repository → Database
-✅ Business logic centralized
-✅ Reusable business operations
-✅ Easy to test business rules
-✅ Thin controllers, focused services
-```
+#### Repository Layer - Entities
+**Purpose:** Configure database schema and relationships
+**Location:** Repository project (`ShoeShop.Repository/Models/`)
+**Annotations:** EF Core annotations for database mapping
 
-### 1.2 Service Layer Patterns
-
-#### 1. Domain Service Pattern
 ```csharp
-public class ShoeService
+using System.ComponentModel.DataAnnotations;        // EF Core annotations
+using System.ComponentModel.DataAnnotations.Schema; // EF Core annotations
+
+// ENTITY MODEL - Repository Layer (Database mapping)
+public class Shoe
 {
-    // Business operations specific to shoes
-    public decimal CalculateDiscount(Shoe shoe, Customer customer)
-    {
-        // Complex business logic for discount calculation
-    }
+    [Key] // EF Core: Primary key
+    public int Id { get; set; }
     
-    public bool CanChangeColor(Shoe shoe, string newColor)
-    {
-        // Business rules for color changing
-    }
-}
-```
-
-#### 2. Application Service Pattern ⭐ (Our Choice)
-```csharp
-public interface IShoeService
-{
-    Task<ShoeDto> GetShoeByIdAsync(int id);
-    Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto);
-    Task<bool> ChangeShoeColorAsync(ChangeColorDto changeDto);
-}
-
-public class ShoeService : IShoeService
-{
-    // Orchestrates domain objects and repositories
-    // Handles DTOs and business workflows
-}
-```
-
-#### 3. CQRS Service Pattern
-Separates Command (write) and Query (read) services:
-```csharp
-public interface IShoeQueryService
-{
-    Task<ShoeDto> GetShoeByIdAsync(int id);
-    Task<IEnumerable<ShoeDto>> SearchShoesAsync(string term);
-}
-
-public interface IShoeCommandService
-{
-    Task<ShoeDto> CreateShoeAsync(CreateShoeDto dto);
-    Task<ShoeDto> UpdateShoeAsync(UpdateShoeDto dto);
-}
-```
-
-### 1.3 Service Layer Benefits
-
-1. **Testability**: Business logic can be unit tested independently
-2. **Reusability**: Services can be used by multiple controllers or applications
-3. **Maintainability**: Business rules centralized in one place
-4. **Transaction Control**: Can manage complex transactions across repositories
-5. **Security**: Centralized authorization logic
-6. **Performance**: Can implement caching and optimization strategies
-
----
-
-## Lesson 2: Data Transfer Objects (DTOs) Deep Dive
-
-### 2.1 What are DTOs and Why Use Them?
-
-DTOs are **simple objects** that carry data between different layers or services. They act as **contracts** between layers.
-
-#### Purpose of DTOs:
-- **Decoupling**: Separate internal models from external APIs
-- **Versioning**: Support multiple API versions
-- **Security**: Control data exposure and prevent over-posting
-- **Performance**: Transfer only necessary data
-- **Validation**: Layer-specific validation rules
-
-### 2.2 DTO Design Patterns
-
-#### 1. Input DTOs (Commands)
-
-⚠️ **CRITICAL**: DTOs use **VALIDATION annotations**, NOT EF Core annotations!
-
-```csharp
-using System.ComponentModel.DataAnnotations;  // For validation, NOT EF Core mapping
-
-public class CreateShoeDto  // DTO = Data Transfer Object (API input)
-{
-    // ❌ NO [Key] - DTOs are not database entities!
-    // ❌ NO [ForeignKey] - DTOs don't define database relationships!
-    // ❌ NO [Column] - DTOs are not mapped to database tables!
-    
-    [Required(ErrorMessage = "Shoe name is required")]           // ✅ Validation only
-    [MaxLength(100, ErrorMessage = "Name cannot exceed 100 characters")]  // ✅ Input length check
-    [MinLength(2, ErrorMessage = "Name must be at least 2 characters")]   // ✅ Input length check
+    [Required] // EF Core: NOT NULL constraint in database
+    [MaxLength(100)] // EF Core: VARCHAR(100) in database
     public string Name { get; set; } = string.Empty;
     
-    [Required(ErrorMessage = "Brand is required")]              // ✅ Validation only
-    [MaxLength(100, ErrorMessage = "Brand cannot exceed 100 characters")] // ✅ Input length check
-    public string Brand { get; set; } = string.Empty;
-    
-    [Range(0.01, double.MaxValue, ErrorMessage = "Price must be greater than 0")] // ✅ Value validation
+    [Column(TypeName = "decimal(18,2)")] // EF Core: Database column type
     public decimal Price { get; set; }
     
-    // Optional properties
-    [MaxLength(500, ErrorMessage = "Description too long")]     // ✅ Input length check
-    public string? Description { get; set; }
-    
-    [Url(ErrorMessage = "Invalid URL format")]                 // ✅ Format validation
-    public string? ImageUrl { get; set; }
-    
-    [RegularExpression(@"^[A-Za-z\s]+$", ErrorMessage = "Only letters and spaces allowed")] // ✅ Pattern validation
-    public string? Category { get; set; }
+    // Navigation properties for EF Core relationships
+    public virtual ICollection<ShoeColorVariation> ColorVariations { get; set; } = new List<ShoeColorVariation>();
 }
 ```
 
-**Remember**: 
-- **Entity Models** (Shoe, ShoeColorVariation) = EF Core annotations for database mapping
-- **DTOs** (CreateShoeDto, UpdateShoeDto) = Validation annotations for input validation
-
-#### 2. Output DTOs (Queries)
-
-💡 **Output DTOs typically have NO validation annotations** - they're for sending data TO the client.
+#### Service Layer - DTOs
+**Purpose:** Validate user input and transfer data between layers
+**Location:** Service project (`ShoeShop.Services/DTOs/`)
+**Annotations:** Validation annotations for user input
 
 ```csharp
-public class ShoeDto  // DTO for API output (no validation needed)
+using System.ComponentModel.DataAnnotations; // Validation annotations for DTOs
+
+// DTO - Service Layer (User input validation and data transfer)
+public class CreateShoeDto
 {
-    // ❌ NO validation annotations - this is OUTPUT data
-    // ❌ NO [Key] - DTOs are not database entities!
-    // ✅ Plain properties for data transfer
+    [Required(ErrorMessage = "Shoe name is required")] // Validation: User input validation
+    [StringLength(100, ErrorMessage = "Name cannot exceed 100 characters")] // Validation: Input length
+    public string Name { get; set; } = string.Empty;
     
+    [Range(0.01, double.MaxValue, ErrorMessage = "Price must be greater than 0")] // Validation: Value range
+    public decimal Price { get; set; }
+    
+    [EmailAddress(ErrorMessage = "Invalid email format")] // Validation: Format validation
+    public string? ContactEmail { get; set; }
+}
+```
+
+### 1.3 Key Differences Table
+
+| Aspect | Repository Entities | Service DTOs |
+|--------|-------------------|--------------|
+| **Purpose** | Database schema mapping | Data validation & transfer |
+| **Location** | Repository project | Service project |
+| **Annotations** | EF Core (`[Key]`, `[ForeignKey]`, `[Column]`) | Validation (`[Required]`, `[Range]`, `[EmailAddress]`) |
+| **Relationships** | Navigation properties | No navigation properties |
+| **Usage** | EF Core operations | Controller input/output |
+
+---
+
+## Lesson 2: Project Setup and Dependencies
+
+### 2.1 Create Service Project Structure
+
+```bash
+# Navigate to solution root directory
+cd ..
+
+# Create Services project (if not exists)
+dotnet new classlib -n ShoeShop.Services
+cd ShoeShop.Services
+
+# Add reference to Repository project
+dotnet add reference ../ShoeShop.Repository/ShoeShop.Repository.csproj
+```
+
+### 2.2 Install Required NuGet Packages
+
+```bash
+# In ShoeShop.Services directory
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite
+dotnet add package Microsoft.EntityFrameworkCore.InMemory
+dotnet add package Microsoft.Extensions.Configuration.Abstractions
+dotnet add package Microsoft.Extensions.DependencyInjection.Abstractions
+dotnet add package Microsoft.Extensions.Logging.Abstractions
+```
+
+### 2.3 Create Directory Structure
+
+Create the following directory structure:
+```
+ShoeShop.Services/
+├── DTOs/
+├── Interfaces/
+└── Services/
+```
+
+---
+
+## Lesson 3: Data Transfer Objects (DTOs) with Validation
+
+### 3.1 Understanding Validation Annotations
+
+**Common Validation Annotations:**
+- `[Required]` - Field is mandatory
+- `[StringLength]` - Text length constraints
+- `[Range]` - Numeric value constraints
+- `[EmailAddress]` - Email format validation
+- `[Url]` - URL format validation
+- `[RegularExpression]` - Custom pattern validation
+
+### 3.2 Create ShoeDto.cs
+
+Create `DTOs/ShoeDto.cs`:
+```csharp
+using System.ComponentModel.DataAnnotations; // Validation annotations for DTOs
+
+namespace ShoeShop.Services.DTOs;
+
+public class ShoeDto
+{
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Brand { get; set; } = string.Empty;
-    public string Size { get; set; } = string.Empty;
+    public decimal Cost { get; set; }
     public decimal Price { get; set; }
     public string? Description { get; set; }
-    public bool IsAvailable { get; set; }
-    public DateTime CreatedAt { get; set; }
-    
-    // Computed properties (calculated by service layer)
-    public List<string> AvailableColors { get; set; } = new();
-    public int ColorVariationsCount => ColorVariations.Count;
-    public string FormattedPrice => Price.ToString("C");
-    public string DisplayName => $"{Brand} {Name}";
-    
-    // Nested DTOs (also no validation - output only)
+    public string? ImageUrl { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime CreatedDate { get; set; }
     public List<ShoeColorVariationDto> ColorVariations { get; set; } = new();
+    
+    // Calculated properties for business logic
+    public int TotalStock => ColorVariations.Sum(cv => cv.StockQuantity);
+    public bool HasLowStock => ColorVariations.Any(cv => cv.StockQuantity <= cv.ReorderLevel);
+    public decimal ProfitMargin => Price - Cost;
 }
 
-// Nested DTO - also output only
 public class ShoeColorVariationDto
 {
     public int Id { get; set; }
-    public string ColorName { get; set; } = string.Empty;
-    public string HexCode { get; set; } = string.Empty;
-    public bool IsAvailable { get; set; }
-    public int StockQuantity { get; set; }
-}
-```
-
-#### 3. Operation-Specific DTOs
-```csharp
-public class ChangeColorDto
-{
-    [Required]
-    [Range(1, int.MaxValue, ErrorMessage = "Invalid shoe ID")]
     public int ShoeId { get; set; }
-    
-    [Required(ErrorMessage = "Color name is required")]
-    [MaxLength(30)]
     public string ColorName { get; set; } = string.Empty;
+    public string? HexCode { get; set; }
+    public int StockQuantity { get; set; }
+    public int ReorderLevel { get; set; }
+    public bool IsActive { get; set; }
+    
+    // Calculated properties for business logic
+    public bool IsLowStock => StockQuantity <= ReorderLevel;
+    public string StockStatus => IsLowStock ? "Low Stock" : "In Stock";
 }
 
-public class ShoeSearchDto
-{
-    public string? SearchTerm { get; set; }
-    public string? Brand { get; set; }
-    public decimal? MinPrice { get; set; }
-    public decimal? MaxPrice { get; set; }
-    public List<string>? Colors { get; set; }
-    public int PageNumber { get; set; } = 1;
-    public int PageSize { get; set; } = 10;
-}
-```
-
-### 2.3 DTO Validation Strategies
-
-#### 1. Data Annotations
-```csharp
+// DTO for creating new shoes with validation annotations
 public class CreateShoeDto
 {
-    [Required]
-    [StringLength(100, MinimumLength = 2)]
+    [Required(ErrorMessage = "Shoe name is required")]
+    [StringLength(100, MinimumLength = 2, ErrorMessage = "Name must be between 2 and 100 characters")]
     public string Name { get; set; } = string.Empty;
     
-    [Range(0.01, 99999.99)]
-    [DisplayFormat(DataFormatString = "{0:C}")]
+    [Required(ErrorMessage = "Brand is required")]
+    [StringLength(50, MinimumLength = 2, ErrorMessage = "Brand must be between 2 and 50 characters")]
+    public string Brand { get; set; } = string.Empty;
+    
+    [Required(ErrorMessage = "Cost is required")]
+    [Range(0.01, 99999.99, ErrorMessage = "Cost must be between $0.01 and $99,999.99")]
+    public decimal Cost { get; set; }
+    
+    [Required(ErrorMessage = "Price is required")]
+    [Range(0.01, 99999.99, ErrorMessage = "Price must be between $0.01 and $99,999.99")]
     public decimal Price { get; set; }
     
-    [EmailAddress]
-    public string? ContactEmail { get; set; }
+    [StringLength(500, ErrorMessage = "Description cannot exceed 500 characters")]
+    public string? Description { get; set; }
     
-    [RegularExpression(@"^[A-Z]{2}[0-9]{6}$")]
-    public string? ProductCode { get; set; }
-}
-```
-
-#### 2. Custom Validation Attributes
-```csharp
-public class ValidShoeColorAttribute : ValidationAttribute
-{
-    private readonly string[] _validColors = { "White", "Black", "Red", "Blue", "Green" };
-    
-    public override bool IsValid(object value)
-    {
-        if (value is string color)
-        {
-            return _validColors.Contains(color, StringComparer.OrdinalIgnoreCase);
-        }
-        return false;
-    }
-    
-    public override string FormatErrorMessage(string name)
-    {
-        return $"{name} must be one of: {string.Join(", ", _validColors)}";
-    }
+    [Url(ErrorMessage = "Please enter a valid URL")]
+    public string? ImageUrl { get; set; }
 }
 
-public class CreateShoeDto
+// DTO for updating existing shoes
+public class UpdateShoeDto
 {
-    [Required]
+    public int Id { get; set; }
+    
+    [Required(ErrorMessage = "Shoe name is required")]
+    [StringLength(100, MinimumLength = 2, ErrorMessage = "Name must be between 2 and 100 characters")]
     public string Name { get; set; } = string.Empty;
     
-    [ValidShoeColor]
-    public string BaseColor { get; set; } = string.Empty;
-}
-```
-
-#### 3. FluentValidation (Alternative Approach)
-```csharp
-public class CreateShoeDtoValidator : AbstractValidator<CreateShoeDto>
-{
-    public CreateShoeDtoValidator()
-    {
-        RuleFor(x => x.Name)
-            .NotEmpty().WithMessage("Name is required")
-            .Length(2, 100).WithMessage("Name must be between 2 and 100 characters");
-            
-        RuleFor(x => x.Price)
-            .GreaterThan(0).WithMessage("Price must be greater than 0")
-            .LessThan(10000).WithMessage("Price cannot exceed $10,000");
-            
-        RuleFor(x => x.BaseColor)
-            .Must(BeValidColor).WithMessage("Invalid color specified");
-    }
+    [Required(ErrorMessage = "Brand is required")]
+    [StringLength(50, MinimumLength = 2, ErrorMessage = "Brand must be between 2 and 50 characters")]
+    public string Brand { get; set; } = string.Empty;
     
-    private bool BeValidColor(string color)
-    {
-        var validColors = new[] { "White", "Black", "Red", "Blue", "Green" };
-        return validColors.Contains(color, StringComparer.OrdinalIgnoreCase);
-    }
+    [Required(ErrorMessage = "Cost is required")]
+    [Range(0.01, 99999.99, ErrorMessage = "Cost must be between $0.01 and $99,999.99")]
+    public decimal Cost { get; set; }
+    
+    [Required(ErrorMessage = "Price is required")]
+    [Range(0.01, 99999.99, ErrorMessage = "Price must be between $0.01 and $99,999.99")]
+    public decimal Price { get; set; }
+    
+    [StringLength(500, ErrorMessage = "Description cannot exceed 500 characters")]
+    public string? Description { get; set; }
+    
+    [Url(ErrorMessage = "Please enter a valid URL")]
+    public string? ImageUrl { get; set; }
+    
+    public bool IsActive { get; set; }
 }
 ```
 
 ---
 
-## Lesson 3: Business Logic Implementation
+## Lesson 4: Service Interface Definition
 
-### 3.1 What Constitutes Business Logic?
+### 4.1 Create Service Interface
 
-Business logic represents the **real-world rules** and **processes** that govern how your application behaves.
-
-#### Types of Business Logic:
-
-1. **Validation Rules**: What data is considered valid?
-2. **Calculation Logic**: How are derived values computed?
-3. **Workflow Logic**: What steps must occur in what order?
-4. **Authorization Logic**: Who can perform what actions?
-5. **Business Rules**: What constraints apply to operations?
-
-### 3.2 Business Logic in Service Layer
-
+Create `Interfaces/IShoeService.cs`:
 ```csharp
-public class ShoeService : IShoeService
+using ShoeShop.Services.DTOs;
+
+namespace ShoeShop.Services.Interfaces;
+
+public interface IShoeService
 {
-    private readonly ShoeShopDbContext _context;  // Direct DbContext usage (modern approach)
-    private readonly ILogger<ShoeService> _logger;
-
-    public async Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto)
-    {
-        _logger.LogInformation("Creating new shoe: {ShoeName}", createDto.Name);
-        
-        // 1. Business Validation
-        await ValidateCreateShoeBusinessRulesAsync(createDto);
-        
-        // 2. Apply Business Logic
-        var shoe = MapToBusinessEntity(createDto);
-        ApplyBusinessDefaults(shoe);
-        
-        // 3. Persist Data
-        var createdShoe = await _repository.CreateShoeAsync(shoe);
-        
-        // 4. Business Rule: Create Default Color Variation
-        await CreateDefaultColorVariationAsync(createdShoe.Id, createDto.BaseColor);
-        
-        // 5. Apply Post-Creation Logic
-        await NotifyShoeCreatedAsync(createdShoe);
-        
-        return MapToDto(createdShoe);
-    }
-}
-```
-
-### 3.3 Business Validation Implementation
-
-```csharp
-private async Task ValidateCreateShoeBusinessRulesAsync(CreateShoeDto createDto)
-{
-    // Rule 1: No duplicate names within same brand
-    var existingShoes = await _repository.GetShoesByBrandAsync(createDto.Brand);
-    if (existingShoes.Any(s => s.Name.Equals(createDto.Name, StringComparison.OrdinalIgnoreCase)))
-    {
-        throw new BusinessValidationException(
-            $"A shoe with name '{createDto.Name}' already exists for brand '{createDto.Brand}'");
-    }
+    // Basic CRUD operations - These will be used directly by MVC controllers
+    Task<IEnumerable<ShoeDto>> GetAllShoesAsync();
+    Task<ShoeDto?> GetShoeByIdAsync(int id);
+    Task<IEnumerable<ShoeDto>> GetShoesByBrandAsync(string brand);
+    Task<IEnumerable<ShoeDto>> SearchShoesAsync(string searchTerm);
+    Task<ShoeDto> CreateShoeAsync(CreateShoeDto createShoeDto);
+    Task<ShoeDto> UpdateShoeAsync(UpdateShoeDto updateShoeDto);
+    Task<bool> DeleteShoeAsync(int id);
+    Task<bool> ShoeExistsAsync(int id);
     
-    // Rule 2: Price must be within business acceptable range
-    if (createDto.Price > 5000)
-    {
-        throw new BusinessValidationException("Shoe price cannot exceed $5,000");
-    }
+    // Color variation operations - Used by MVC controllers
+    Task<IEnumerable<ShoeColorVariationDto>> GetColorVariationsAsync(int shoeId);
+    Task<ShoeColorVariationDto> CreateColorVariationAsync(int shoeId, string colorName, string hexCode, int stockQuantity, int reorderLevel = 5);
     
-    // Rule 3: Brand-specific validation
-    if (createDto.Brand.ToLower() == "nike" && !createDto.Name.ToLower().Contains("nike"))
-    {
-        throw new BusinessValidationException("Nike shoes must include 'Nike' in the name");
-    }
+    // Inventory management - Used by MVC controllers
+    Task<IEnumerable<ShoeColorVariationDto>> GetLowStockVariationsAsync();
+    Task<IEnumerable<string>> GetAvailableColorsAsync(int shoeId);
     
-    // Rule 4: Seasonal restrictions (example)
-    var currentSeason = GetCurrentSeason();
-    if (currentSeason == "Summer" && createDto.BaseColor == "Black")
-    {
-        _logger.LogWarning("Creating black shoe in summer season");
-    }
-}
-
-private Season GetCurrentSeason()
-{
-    var month = DateTime.Now.Month;
-    return month switch
-    {
-        12 or 1 or 2 => Season.Winter,
-        3 or 4 or 5 => Season.Spring,
-        6 or 7 or 8 => Season.Summer,
-        9 or 10 or 11 => Season.Fall,
-        _ => Season.Unknown
-    };
-}
-```
-
-### 3.4 Business Calculations and Logic
-
-```csharp
-public class ShoeService : IShoeService
-{
-    public async Task<ShoeDto> CalculateDynamicPricingAsync(int shoeId)
-    {
-        var shoe = await _repository.GetShoeByIdAsync(shoeId);
-        if (shoe == null) throw new EntityNotFoundException($"Shoe {shoeId} not found");
-        
-        // Business Logic: Dynamic pricing based on multiple factors
-        var basePrice = shoe.Price;
-        var finalPrice = basePrice;
-        
-        // Factor 1: Demand-based pricing
-        var popularityScore = await CalculatePopularityScoreAsync(shoeId);
-        if (popularityScore > 0.8m)
-        {
-            finalPrice *= 1.15m; // 15% markup for popular shoes
-        }
-        
-        // Factor 2: Inventory-based pricing
-        var stockLevel = await GetStockLevelAsync(shoeId);
-        if (stockLevel < 5)
-        {
-            finalPrice *= 1.1m; // 10% markup for low stock
-        }
-        
-        // Factor 3: Seasonal adjustments
-        var seasonalMultiplier = GetSeasonalPriceMultiplier(shoe.BaseColor);
-        finalPrice *= seasonalMultiplier;
-        
-        // Factor 4: Brand premium
-        var brandMultiplier = GetBrandPremiumMultiplier(shoe.Brand);
-        finalPrice *= brandMultiplier;
-        
-        // Business Rule: Round to nearest $0.99
-        finalPrice = Math.Floor(finalPrice) + 0.99m;
-        
-        var shoeDto = MapToDto(shoe);
-        shoeDto.Price = finalPrice;
-        shoeDto.OriginalPrice = basePrice;
-        shoeDto.PriceAdjustmentReason = BuildPriceAdjustmentReason(popularityScore, stockLevel);
-        
-        return shoeDto;
-    }
+    // Configuration methods - Used by MVC controllers
+    string GetDataSourceInfo();
+    Task<bool> TestConnectionAsync();
 }
 ```
 
 ---
 
-## Lesson 4: Service Orchestration and Workflows
+## Lesson 5: Service Implementation Structure
 
-### 4.1 What is Service Orchestration?
+### 5.1 Create Service Implementation Template
 
-Service orchestration involves **coordinating multiple operations** across different repositories or services to complete a complex business workflow.
-
-### 4.2 Transaction Management
-
+Create `Services/ShoeService.cs`:
 ```csharp
-public class ShoeService : IShoeService
-{
-    private readonly IShoeRepository _shoeRepository;
-    private readonly IInventoryRepository _inventoryRepository;
-    private readonly INotificationService _notificationService;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using ShoeShop.Repository.Interfaces;
+using ShoeShop.Repository.Models;
+using ShoeShop.Services.DTOs;
+using ShoeShop.Services.Interfaces;
 
-    public async Task<ShoeDto> CreateShoeWithInventoryAsync(CreateShoeWithInventoryDto createDto)
-    {
-        // Use transaction to ensure all operations succeed or none do
-        using var transaction = await _context.Database.BeginTransactionAsync();
-        
-        try
-        {
-            // Step 1: Create the shoe
-            var shoe = MapToShoe(createDto.ShoeData);
-            var createdShoe = await _shoeRepository.CreateShoeAsync(shoe);
-            
-            // Step 2: Create color variations
-            foreach (var colorDto in createDto.ColorVariations)
-            {
-                var colorVariation = new ShoeColorVariation
-                {
-                    ShoeId = createdShoe.Id,
-                    ColorName = colorDto.ColorName,
-                    HexCode = colorDto.HexCode,
-                    StockQuantity = colorDto.InitialStock
-                };
-                await _shoeRepository.CreateColorVariationAsync(colorVariation);
-            }
-            
-            // Step 3: Create inventory records
-            foreach (var inventoryDto in createDto.InventoryData)
-            {
-                var inventoryRecord = new InventoryRecord
-                {
-                    ShoeId = createdShoe.Id,
-                    Location = inventoryDto.Location,
-                    Quantity = inventoryDto.Quantity
-                };
-                await _inventoryRepository.CreateInventoryRecordAsync(inventoryRecord);
-            }
-            
-            // Step 4: Send notifications (non-critical, don't fail transaction)
-            try
-            {
-                await _notificationService.NotifyNewShoeCreatedAsync(createdShoe);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to send notification for shoe {ShoeId}", createdShoe.Id);
-                // Don't fail the transaction for notification issues
-            }
-            
-            // Commit transaction
-            await transaction.CommitAsync();
-            
-            _logger.LogInformation("Successfully created shoe {ShoeId} with inventory", createdShoe.Id);
-            return MapToDto(createdShoe);
-        }
-        catch (Exception)
-        {
-            // Rollback transaction on any failure
-            await transaction.RollbackAsync();
-            throw;
-        }
-    }
-}
-```
+namespace ShoeShop.Services.Services;
 
-### 4.3 Complex Business Workflows
-
-```csharp
-public async Task<ShoeColorChangeResultDto> ProcessColorChangeRequestAsync(ChangeColorDto changeDto)
-{
-    _logger.LogInformation("Processing color change request for shoe {ShoeId} to {Color}", 
-        changeDto.ShoeId, changeDto.ColorName);
-    
-    // Step 1: Validate the request
-    var validationResult = await ValidateColorChangeRequestAsync(changeDto);
-    if (!validationResult.IsValid)
-    {
-        return new ShoeColorChangeResultDto 
-        { 
-            Success = false, 
-            ErrorMessage = validationResult.ErrorMessage 
-        };
-    }
-    
-    // Step 2: Check color availability and stock
-    var availabilityCheck = await CheckColorAvailabilityAsync(changeDto.ShoeId, changeDto.ColorName);
-    if (!availabilityCheck.IsAvailable)
-    {
-        return new ShoeColorChangeResultDto 
-        { 
-            Success = false, 
-            ErrorMessage = "Selected color is not available",
-            SuggestedColors = availabilityCheck.AlternativeColors
-        };
-    }
-    
-    // Step 3: Apply business rules for color change
-    var businessRuleCheck = await ApplyColorChangeBusinessRulesAsync(changeDto);
-    if (!businessRuleCheck.CanProceed)
-    {
-        return new ShoeColorChangeResultDto 
-        { 
-            Success = false, 
-            ErrorMessage = businessRuleCheck.ReasonCode,
-            RequiresApproval = businessRuleCheck.RequiresManagerApproval
-        };
-    }
-    
-    // Step 4: Execute the color change
-    var changeSuccess = await _repository.ChangeShoeColorAsync(changeDto.ShoeId, changeDto.ColorName);
-    
-    if (changeSuccess)
-    {
-        // Step 5: Update related systems
-        await UpdateInventorySystemAsync(changeDto.ShoeId, changeDto.ColorName);
-        await LogColorChangeAsync(changeDto);
-        await NotifyStakeholdersAsync(changeDto);
-        
-        // Step 6: Return success result
-        var updatedShoe = await GetShoeByIdAsync(changeDto.ShoeId);
-        return new ShoeColorChangeResultDto 
-        { 
-            Success = true, 
-            UpdatedShoe = updatedShoe,
-            ChangeId = Guid.NewGuid().ToString()
-        };
-    }
-    
-    return new ShoeColorChangeResultDto 
-    { 
-        Success = false, 
-        ErrorMessage = "Color change operation failed" 
-    };
-}
-```
-
----
-
-## Lesson 5: Configuration and Environment-Aware Logic
-
-### 5.1 Configuration Injection in Services
-
-```csharp
 public class ShoeService : IShoeService
 {
     private readonly IShoeRepository _repository;
     private readonly IConfiguration _configuration;
     private readonly ILogger<ShoeService> _logger;
     private readonly string _currentCountry;
-    private readonly ShoeServiceOptions _options;
+    private readonly string _dataSource;
 
-    public ShoeService(
-        IShoeRepository repository, 
-        IConfiguration configuration,
-        IOptions<ShoeServiceOptions> options,
-        ILogger<ShoeService> logger)
+    public ShoeService(IShoeRepository repository, IConfiguration configuration, ILogger<ShoeService> logger)
     {
         _repository = repository;
         _configuration = configuration;
         _logger = logger;
         _currentCountry = _configuration["AppSettings:Country"] ?? "US";
-        _options = options.Value;
-    }
-}
-
-// Configuration options class
-public class ShoeServiceOptions
-{
-    public const string SectionName = "ShoeService";
-    
-    public decimal MaxPrice { get; set; } = 1000;
-    public bool EnableDynamicPricing { get; set; } = false;
-    public string DefaultCurrency { get; set; } = "USD";
-    public List<string> ValidColors { get; set; } = new();
-    public Dictionary<string, decimal> BrandMultipliers { get; set; } = new();
-}
-```
-
-### 5.2 Environment-Aware Business Logic
-
-```csharp
-public class ShoeService : IShoeService
-{
-    public async Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto)
-    {
-        // Apply country-specific business rules
-        ApplyCountrySpecificValidation(createDto);
-        
-        var shoe = MapToShoe(createDto);
-        
-        // Apply country-specific defaults
-        ApplyCountrySpecificDefaults(shoe);
-        
-        var createdShoe = await _repository.CreateShoeAsync(shoe);
-        
-        // Country-specific post-processing
-        await ApplyCountrySpecificPostProcessingAsync(createdShoe);
-        
-        return MapToDto(createdShoe);
+        _dataSource = GetDataSourceType();
     }
 
-    private void ApplyCountrySpecificValidation(CreateShoeDto createDto)
+    private string GetDataSourceType()
     {
-        switch (_currentCountry.ToUpper())
+        return _currentCountry.ToUpper() switch
         {
-            case "PH": // Philippines
-                if (createDto.Price > 20000) // PHP 20,000
-                    throw new BusinessValidationException("Price exceeds Philippines maximum");
-                break;
-                
-            case "US": // United States
-                if (createDto.Price > 5000) // USD 5,000
-                    throw new BusinessValidationException("Price exceeds US maximum");
-                break;
-                
-            case "EU": // European Union
-                ValidateEUCompliance(createDto);
-                break;
-        }
-    }
-    
-    private void ApplyCountrySpecificDefaults(Shoe shoe)
-    {
-        // Apply tax rates based on country
-        shoe.TaxRate = _currentCountry.ToUpper() switch
-        {
-            "PH" => 0.12m, // 12% VAT
-            "US" => 0.08m, // Average sales tax
-            "EU" => 0.20m, // 20% VAT
-            _ => 0.0m
+            "PH" => "SQLite Database",
+            "US" => "In-Memory Database",
+            _ => "In-Memory Database"
         };
-        
-        // Apply currency
-        shoe.Currency = _currentCountry.ToUpper() switch
-        {
-            "PH" => "PHP",
-            "US" => "USD",
-            "EU" => "EUR",
-            _ => "USD"
-        };
-        
-        // Apply size system
-        shoe.SizeSystem = _currentCountry.ToUpper() switch
-        {
-            "PH" => "US",
-            "US" => "US",
-            "EU" => "EU",
-            _ => "US"
-        };
-    }
-
-    public string GetDataSourceInfo()
-    {
-        var dataSourceType = _currentCountry.ToUpper() switch
-        {
-            "PH" => "SQLite (Persistent Storage)",
-            "US" => "In-Memory (Fast Development)",
-            _ => "In-Memory (Default)"
-        };
-        
-        var environment = _configuration["ASPNETCORE_ENVIRONMENT"] ?? "Unknown";
-        
-        return $"Country: {_currentCountry}, Environment: {environment}, Data Source: {dataSourceType}";
-    }
-}
-```
-
----
-
-## Lesson 6: Service Layer Polymorphism
-
-### 6.1 Interface-Based Service Design
-
-```csharp
-public interface IShoeService
-{
-    Task<IEnumerable<ShoeDto>> GetAllShoesAsync();
-    Task<ShoeDto?> GetShoeByIdAsync(int id);
-    Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto);
-    Task<bool> DeleteShoeAsync(int id);
-    
-    // Business operations
-    Task<bool> ChangeShoeColorAsync(ChangeColorDto changeDto);
-    Task<decimal> CalculatePriceAsync(int shoeId);
-    Task<bool> IsShoeAvailableAsync(int shoeId);
-    
-    // Configuration operations
-    string GetDataSourceInfo();
-    Task<bool> TestConnectionAsync();
-}
-```
-
-### 6.2 Multiple Service Implementations
-
-#### 1. Base Service Implementation
-```csharp
-public class ShoeService : IShoeService
-{
-    protected readonly IShoeRepository _repository;
-    protected readonly ILogger<ShoeService> _logger;
-
-    public ShoeService(IShoeRepository repository, ILogger<ShoeService> logger)
-    {
-        _repository = repository;
-        _logger = logger;
-    }
-
-    public virtual async Task<IEnumerable<ShoeDto>> GetAllShoesAsync()
-    {
-        _logger.LogInformation("Getting all shoes");
-        var shoes = await _repository.GetAllShoesAsync();
-        return shoes.Select(MapToDto);
-    }
-    
-    // Other base implementations...
-}
-```
-
-#### 2. Cached Service Implementation (Decorator Pattern)
-```csharp
-public class CachedShoeService : IShoeService
-{
-    private readonly IShoeService _innerService;
-    private readonly IMemoryCache _cache;
-    private readonly ILogger<CachedShoeService> _logger;
-
-    public CachedShoeService(
-        IShoeService innerService, 
-        IMemoryCache cache,
-        ILogger<CachedShoeService> logger)
-    {
-        _innerService = innerService;
-        _cache = cache;
-        _logger = logger;
     }
 
     public async Task<IEnumerable<ShoeDto>> GetAllShoesAsync()
     {
-        const string cacheKey = "all-shoes";
-        
-        if (_cache.TryGetValue(cacheKey, out IEnumerable<ShoeDto>? cachedShoes))
-        {
-            _logger.LogInformation("Returning shoes from cache");
-            return cachedShoes!;
-        }
-        
-        _logger.LogInformation("Shoes not in cache, fetching from service");
-        var shoes = await _innerService.GetAllShoesAsync();
-        
-        var cacheOptions = new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(15),
-            SlidingExpiration = TimeSpan.FromMinutes(5),
-            Priority = CacheItemPriority.Normal
-        };
-        
-        _cache.Set(cacheKey, shoes, cacheOptions);
-        return shoes;
+        // TODO: IMPLEMENT THIS METHOD
+        // Hint 1: Use _repository.GetAllShoesAsync() to get entities from database/memory
+        // Hint 2: Map each Shoe entity to ShoeDto using MapToShoeDto helper method
+        // Hint 3: Populate AvailableColors for each shoe using GetAvailableColorsAsync
+        throw new NotImplementedException();
     }
 
-    public async Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto)
+    public async Task<ShoeDto?> GetShoeByIdAsync(int id)
     {
-        // Clear cache when data changes
-        _cache.Remove("all-shoes");
-        _cache.Remove($"shoes-brand-{createDto.Brand}");
-        
-        return await _innerService.CreateShoeAsync(createDto);
-    }
-    
-    // Delegate other operations to inner service...
-}
-```
-
-#### 3. Audited Service Implementation
-```csharp
-public class AuditedShoeService : IShoeService
-{
-    private readonly IShoeService _innerService;
-    private readonly IAuditLogger _auditLogger;
-    private readonly IHttpContextAccessor _httpContextAccessor;
-
-    public AuditedShoeService(
-        IShoeService innerService,
-        IAuditLogger auditLogger,
-        IHttpContextAccessor httpContextAccessor)
-    {
-        _innerService = innerService;
-        _auditLogger = auditLogger;
-        _httpContextAccessor = httpContextAccessor;
+        // TODO: IMPLEMENT THIS METHOD
+        // Hint: Use repository method, check for null, map to DTO
+        throw new NotImplementedException();
     }
 
-    public async Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto)
+    public async Task<IEnumerable<ShoeDto>> GetShoesByBrandAsync(string brand)
     {
-        var userId = GetCurrentUserId();
-        
-        await _auditLogger.LogOperationAsync(new AuditEntry
-        {
-            Operation = "CreateShoe",
-            UserId = userId,
-            Timestamp = DateTime.UtcNow,
-            Data = JsonSerializer.Serialize(createDto)
-        });
-        
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public async Task<IEnumerable<ShoeDto>> SearchShoesAsync(string searchTerm)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public async Task<ShoeDto> CreateShoeAsync(CreateShoeDto createShoeDto)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        // Hint 1: Create new Shoe entity from CreateShoeDto
+        // Hint 2: Set CreatedDate = DateTime.UtcNow and IsActive = true
+        // Hint 3: Use repository to save, then map back to DTO
+        throw new NotImplementedException();
+    }
+
+    public async Task<ShoeDto> UpdateShoeAsync(UpdateShoeDto updateShoeDto)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        // Hint: Get existing shoe, update properties, save, map back to DTO
+        throw new NotImplementedException();
+    }
+
+    public async Task<bool> DeleteShoeAsync(int id)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public async Task<bool> ShoeExistsAsync(int id)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public async Task<IEnumerable<ShoeColorVariationDto>> GetColorVariationsAsync(int shoeId)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public async Task<ShoeColorVariationDto> CreateColorVariationAsync(int shoeId, string colorName, string hexCode, int stockQuantity, int reorderLevel = 5)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        // Hint: Create ShoeColorVariation entity, use repository to save, map to DTO
+        throw new NotImplementedException();
+    }
+
+    public async Task<IEnumerable<ShoeColorVariationDto>> GetLowStockVariationsAsync()
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public async Task<IEnumerable<string>> GetAvailableColorsAsync(int shoeId)
+    {
+        // TODO: IMPLEMENT THIS METHOD
+        throw new NotImplementedException();
+    }
+
+    public string GetDataSourceInfo()
+    {
+        return $"Country: {_currentCountry}, Data Source: {_dataSource}";
+    }
+
+    public async Task<bool> TestConnectionAsync()
+    {
         try
         {
-            var result = await _innerService.CreateShoeAsync(createDto);
-            
-            await _auditLogger.LogOperationAsync(new AuditEntry
-            {
-                Operation = "CreateShoe_Success",
-                UserId = userId,
-                EntityId = result.Id.ToString(),
-                Timestamp = DateTime.UtcNow
-            });
-            
-            return result;
+            // Simple test - try to get count of shoes
+            var shoes = await _repository.GetAllShoesAsync();
+            return true;
         }
-        catch (Exception ex)
+        catch
         {
-            await _auditLogger.LogOperationAsync(new AuditEntry
-            {
-                Operation = "CreateShoe_Failed",
-                UserId = userId,
-                Timestamp = DateTime.UtcNow,
-                ErrorMessage = ex.Message
-            });
-            throw;
+            return false;
         }
     }
-    
-    private string GetCurrentUserId()
+
+    // Helper methods for mapping (students need to implement)
+    private ShoeDto MapToShoeDto(Shoe shoe)
     {
-        return _httpContextAccessor.HttpContext?.User?.Identity?.Name ?? "Anonymous";
+        // TODO: IMPLEMENT THIS HELPER METHOD
+        // Map all properties from Shoe entity to ShoeDto
+        throw new NotImplementedException();
+    }
+
+    private ShoeColorVariationDto MapToColorVariationDto(ShoeColorVariation cv)
+    {
+        // TODO: IMPLEMENT THIS HELPER METHOD
+        // Map all properties from ShoeColorVariation entity to ShoeColorVariationDto
+        throw new NotImplementedException();
     }
 }
 ```
 
-### 6.3 Service Registration with Decoration
+---
+
+## Lesson 6: Service Registration and Configuration
+
+### 6.1 Register Services in DI Container
+
+In your Web project's `Program.cs`:
+```csharp
+using ShoeShop.Services.Interfaces;
+using ShoeShop.Services.Services;
+
+// Register Service Layer
+builder.Services.AddScoped<IShoeService, ShoeService>();
+```
+
+### 6.2 Configuration Setup
+
+In `appsettings.json`:
+```json
+{
+  "AppSettings": {
+    "Country": "US"
+  },
+  "ConnectionStrings": {
+    "SqliteConnection": "Data Source=shoeshop.db"
+  }
+}
+```
+
+**Configuration Behavior:**
+- **Country: "PH"** = Uses SQLite Database (persistent data)
+- **Country: "US"** = Uses In-Memory Database (temporary data)
+
+---
+
+## Lesson 7: Implementation Guidelines
+
+### 7.1 Database Configuration Reminder
+
+**For SQLite (PH Country):**
+- Use repository methods that work with DbContext
+- Data persists between application runs
+- Migrations required for schema changes
+
+**For In-Memory (US Country):**
+- Use repository methods (same interface)
+- Data is lost when application stops
+- No migrations needed
+- Faster for development/testing
+
+### 7.2 Implementation Steps for Students
+
+1. **Start with mapping methods** - `MapToShoeDto` and `MapToColorVariationDto`
+2. **Implement basic CRUD operations** - `GetAllShoesAsync`, `GetShoeByIdAsync`, etc.
+3. **Add search functionality** - `GetShoesByBrandAsync`, `SearchShoesAsync`
+4. **Implement color variation methods** - `GetColorVariationsAsync`, `CreateColorVariationAsync`
+5. **Add inventory features** - `GetLowStockVariationsAsync`
+6. **Test each method** as you implement it
+
+### 7.3 Mapping Example Template
 
 ```csharp
-// Program.cs - Registering services with decoration
-public static void ConfigureServices(this IServiceCollection services, IConfiguration configuration)
+private ShoeDto MapToShoeDto(Shoe shoe)
 {
-    // Register base service
-    services.AddScoped<ShoeService>();
-    
-    // Register repository
-    services.AddScoped<IShoeRepository, ShoeRepository>();
-    
-    // Create decorated service chain
-    services.AddScoped<IShoeService>(provider =>
+    return new ShoeDto
     {
-        var baseService = provider.GetRequiredService<ShoeService>();
-        var cache = provider.GetRequiredService<IMemoryCache>();
-        var auditLogger = provider.GetRequiredService<IAuditLogger>();
-        var httpContextAccessor = provider.GetRequiredService<IHttpContextAccessor>();
-        var logger = provider.GetRequiredService<ILogger<CachedShoeService>>();
-        
-        // Chain decorators: Audit -> Cache -> Base
-        IShoeService service = baseService;
-        
-        if (configuration.GetValue<bool>("Features:EnableCaching"))
-        {
-            service = new CachedShoeService(service, cache, logger);
-        }
-        
-        if (configuration.GetValue<bool>("Features:EnableAuditing"))
-        {
-            service = new AuditedShoeService(service, auditLogger, httpContextAccessor);
-        }
-        
-        return service;
+        Id = shoe.Id,
+        Name = shoe.Name,
+        Brand = shoe.Brand,
+        Cost = shoe.Cost,
+        Price = shoe.Price,
+        Description = shoe.Description,
+        ImageUrl = shoe.ImageUrl,
+        IsActive = shoe.IsActive,
+        CreatedDate = shoe.CreatedDate,
+        ColorVariations = shoe.ColorVariations.Select(MapToColorVariationDto).ToList()
+    };
+}
+```
+
+---
+
+## Lesson 8: Testing Your Service Layer
+
+### 8.1 Simple Controller Test
+
+Create a test method in your controller:
+```csharp
+// In a controller method
+public async Task<IActionResult> TestService()
+{
+    var shoes = await _shoeService.GetAllShoesAsync();
+    return Json(new { 
+        count = shoes.Count(), 
+        dataSource = _shoeService.GetDataSourceInfo(),
+        hasLowStock = shoes.Any(s => s.HasLowStock)
     });
 }
 ```
 
----
+### 8.2 Console Testing Application
 
-## Lesson 7: Error Handling and Exception Management
-
-### 7.1 Service-Level Exception Handling
-
+Create `ShoeShop.Services.Console/Program.cs`:
 ```csharp
-public class ShoeService : IShoeService
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using ShoeShop.Services.Interfaces;
+using ShoeShop.Services.Services;
+
+class Program
 {
-    public async Task<ShoeDto> CreateShoeAsync(CreateShoeDto createDto)
+    static async Task Main(string[] args)
     {
-        try
-        {
-            _logger.LogInformation("Creating shoe {ShoeName} for brand {Brand}", 
-                createDto.Name, createDto.Brand);
-            
-            // Business validation
-            await ValidateCreateShoeAsync(createDto);
-            
-            // Business logic
-            var shoe = MapToShoe(createDto);
-            var createdShoe = await _repository.CreateShoeAsync(shoe);
-            
-            _logger.LogInformation("Successfully created shoe {ShoeId}", createdShoe.Id);
-            return MapToDto(createdShoe);
-        }
-        catch (BusinessValidationException ex)
-        {
-            _logger.LogWarning(ex, "Business validation failed for shoe creation");
-            throw; // Re-throw business exceptions as-is
-        }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("duplicate"))
-        {
-            _logger.LogWarning(ex, "Duplicate shoe detected");
-            throw new BusinessValidationException($"A shoe with this name already exists in {createDto.Brand}", ex);
-        }
-        catch (DbUpdateException ex)
-        {
-            _logger.LogError(ex, "Database error while creating shoe");
-            throw new ServiceException("Unable to create shoe due to database error", ex);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Unexpected error creating shoe {ShoeName}", createDto.Name);
-            throw new ServiceException("An unexpected error occurred while creating the shoe", ex);
-        }
-    }
-}
-```
-
-### 7.2 Custom Exception Types
-
-```csharp
-// Base service exception
-public class ServiceException : Exception
-{
-    public ServiceException(string message) : base(message) { }
-    public ServiceException(string message, Exception innerException) : base(message, innerException) { }
-}
-
-// Business validation exception
-public class BusinessValidationException : ServiceException
-{
-    public Dictionary<string, string[]> ValidationErrors { get; }
-
-    public BusinessValidationException(string message) : base(message)
-    {
-        ValidationErrors = new Dictionary<string, string[]>();
-    }
-
-    public BusinessValidationException(string message, Dictionary<string, string[]> errors) : base(message)
-    {
-        ValidationErrors = errors;
-    }
-}
-
-// Entity not found exception
-public class EntityNotFoundException : ServiceException
-{
-    public EntityNotFoundException(string entityName, object id) 
-        : base($"{entityName} with ID {id} was not found")
-    {
-    }
-}
-
-// Business rule violation exception
-public class BusinessRuleViolationException : ServiceException
-{
-    public string RuleCode { get; }
-    
-    public BusinessRuleViolationException(string ruleCode, string message) : base(message)
-    {
-        RuleCode = ruleCode;
-    }
-}
-```
-
----
-
-## Lesson 8: Testing Service Layer
-
-### 8.1 Unit Testing Services
-
-```csharp
-[TestFixture]
-public class ShoeServiceTests
-{
-    private Mock<IShoeRepository> _mockRepository;
-    private Mock<ILogger<ShoeService>> _mockLogger;
-    private Mock<IConfiguration> _mockConfiguration;
-    private ShoeService _service;
-
-    [SetUp]
-    public void SetUp()
-    {
-        _mockRepository = new Mock<IShoeRepository>();
-        _mockLogger = new Mock<ILogger<ShoeService>>();
-        _mockConfiguration = new Mock<IConfiguration>();
+        Console.WriteLine("=== Service Layer Testing ===");
         
-        _mockConfiguration.Setup(c => c["AppSettings:Country"]).Returns("US");
+        // Setup DI container
+        var services = new ServiceCollection();
         
-        _service = new ShoeService(_mockRepository.Object, _mockConfiguration.Object, _mockLogger.Object);
-    }
-
-    [Test]
-    public async Task GetShoeByIdAsync_ExistingShoe_ReturnsShoeDto()
-    {
-        // Arrange
-        var shoeId = 1;
-        var shoe = new Shoe 
-        { 
-            Id = shoeId, 
-            Name = "Test Shoe", 
-            Brand = "Test Brand",
-            Price = 99.99m,
-            ColorVariations = new List<ShoeColorVariation>()
-        };
-
-        _mockRepository.Setup(r => r.GetShoeByIdAsync(shoeId))
-                      .ReturnsAsync(shoe);
-        
-        _mockRepository.Setup(r => r.GetAvailableColorsAsync(shoeId))
-                      .ReturnsAsync(new List<string> { "White", "Black" });
-
-        // Act
-        var result = await _service.GetShoeByIdAsync(shoeId);
-
-        // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result.Id, Is.EqualTo(shoeId));
-        Assert.That(result.Name, Is.EqualTo("Test Shoe"));
-        Assert.That(result.AvailableColors.Count, Is.EqualTo(2));
-        
-        _mockRepository.Verify(r => r.GetShoeByIdAsync(shoeId), Times.Once);
-    }
-
-    [Test]
-    public async Task CreateShoeAsync_ValidInput_ReturnsCreatedShoe()
-    {
-        // Arrange
-        var createDto = new CreateShoeDto
-        {
-            Name = "New Shoe",
-            Brand = "Test Brand",
-            BaseColor = "White",
-            Price = 99.99m
-        };
-
-        var createdShoe = new Shoe
-        {
-            Id = 1,
-            Name = createDto.Name,
-            Brand = createDto.Brand,
-            BaseColor = createDto.BaseColor,
-            Price = createDto.Price
-        };
-
-        _mockRepository.Setup(r => r.GetShoesByBrandAsync(createDto.Brand))
-                      .ReturnsAsync(new List<Shoe>());
-        
-        _mockRepository.Setup(r => r.CreateShoeAsync(It.IsAny<Shoe>()))
-                      .ReturnsAsync(createdShoe);
-        
-        _mockRepository.Setup(r => r.CreateColorVariationAsync(It.IsAny<ShoeColorVariation>()))
-                      .ReturnsAsync(new ShoeColorVariation());
-
-        // Act
-        var result = await _service.CreateShoeAsync(createDto);
-
-        // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result.Name, Is.EqualTo(createDto.Name));
-        Assert.That(result.Brand, Is.EqualTo(createDto.Brand));
-        
-        _mockRepository.Verify(r => r.CreateShoeAsync(It.IsAny<Shoe>()), Times.Once);
-        _mockRepository.Verify(r => r.CreateColorVariationAsync(It.IsAny<ShoeColorVariation>()), Times.Once);
-    }
-
-    [Test]
-    public void CreateShoeAsync_DuplicateName_ThrowsBusinessValidationException()
-    {
-        // Arrange
-        var createDto = new CreateShoeDto
-        {
-            Name = "Existing Shoe",
-            Brand = "Test Brand",
-            BaseColor = "White",
-            Price = 99.99m
-        };
-
-        var existingShoes = new List<Shoe>
-        {
-            new Shoe { Name = "Existing Shoe", Brand = "Test Brand" }
-        };
-
-        _mockRepository.Setup(r => r.GetShoesByBrandAsync(createDto.Brand))
-                      .ReturnsAsync(existingShoes);
-
-        // Act & Assert
-        var ex = Assert.ThrowsAsync<BusinessValidationException>(
-            () => _service.CreateShoeAsync(createDto));
-        
-        Assert.That(ex.Message, Does.Contain("already exists"));
-    }
-}
-```
-
-### 8.2 Integration Testing Services
-
-```csharp
-[TestFixture]
-public class ShoeServiceIntegrationTests
-{
-    private ShoeService _service;
-    private ShoeShopDbContext _context;
-    private ILogger<ShoeService> _logger;
-    private IConfiguration _configuration;
-
-    [SetUp]
-    public async Task SetUp()
-    {
-        // Setup in-memory database
-        var options = new DbContextOptionsBuilder<ShoeShopDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
-
-        _context = new ShoeShopDbContext(options);
-        await _context.Database.EnsureCreatedAsync();
-
-        // Setup dependencies
-        var repository = new ShoeRepository(_context);
-        _logger = new NullLogger<ShoeService>();
-        
-        var configurationBuilder = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string>
+        // Add configuration
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new[]
             {
-                {"AppSettings:Country", "US"}
-            });
-        _configuration = configurationBuilder.Build();
-
-        _service = new ShoeService(repository, _configuration, _logger);
-    }
-
-    [TearDown]
-    public async Task TearDown()
-    {
-        await _context.Database.EnsureDeletedAsync();
-        await _context.DisposeAsync();
-    }
-
-    [Test]
-    public async Task CreateAndRetrieveShoe_WorksEndToEnd()
-    {
-        // Arrange
-        var createDto = new CreateShoeDto
-        {
-            Name = "Integration Test Shoe",
-            Brand = "Test Brand",
-            BaseColor = "Blue",
-            Size = "US 9",
-            Price = 125.50m,
-            Description = "A shoe for integration testing"
-        };
-
-        // Act
-        var createdShoe = await _service.CreateShoeAsync(createDto);
-        var retrievedShoe = await _service.GetShoeByIdAsync(createdShoe.Id);
-
-        // Assert
-        Assert.That(retrievedShoe, Is.Not.Null);
-        Assert.That(retrievedShoe.Name, Is.EqualTo(createDto.Name));
-        Assert.That(retrievedShoe.ColorVariations.Count, Is.EqualTo(1));
-        Assert.That(retrievedShoe.AvailableColors, Contains.Item("Blue"));
+                new KeyValuePair<string, string>("AppSettings:Country", "US")
+            })
+            .Build();
+        
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddLogging(builder => builder.AddConsole());
+        
+        // Add your services here
+        // services.AddScoped<IShoeRepository, ShoeRepository>();
+        // services.AddScoped<IShoeService, ShoeService>();
+        
+        var provider = services.BuildServiceProvider();
+        
+        // Test your service
+        var shoeService = provider.GetRequiredService<IShoeService>();
+        
+        Console.WriteLine($"Data Source: {shoeService.GetDataSourceInfo()}");
+        
+        var connectionTest = await shoeService.TestConnectionAsync();
+        Console.WriteLine($"Connection Test: {(connectionTest ? "Success" : "Failed")}");
+        
+        Console.WriteLine("Service layer testing completed!");
     }
 }
 ```
 
 ---
 
-## Discussion Points and Activities
+## Summary & Key Takeaways
 
-### Discussion Questions:
+### What Students Will Build:
+1. **Complete DTO Classes** with validation annotations for user input
+2. **Service Interface** defining all business operations
+3. **Service Implementation** with proper entity-to-DTO mapping
+4. **Configuration Management** for SQLite vs In-Memory databases
+5. **Business Logic** calculations and inventory management
 
-1. **Why separate business logic into a service layer instead of putting it in controllers?**
-   - Discuss reusability, testability, and separation of concerns
+### Critical Concepts Mastered:
+- **Entity vs DTO Distinction** - Database mapping vs user input validation
+- **Validation Annotations** - Proper input validation in DTOs
+- **Dependency Injection** - Service registration and configuration
+- **Async Patterns** - Proper async/await implementation
+- **Business Logic** - Calculated properties and inventory rules
 
-2. **What are the trade-offs between using DTOs vs. directly exposing domain models?**
-   - Consider API stability, security, performance, and development overhead
+### Real-World Skills:
+- Service layer architecture design
+- Data validation and error handling
+- Configuration-based behavior
+- Entity-DTO mapping patterns
+- Business logic implementation
 
-3. **How do you decide what constitutes business logic vs. data access logic?**
-   - Explore the boundaries and responsibilities of each layer
-
-4. **When would you use multiple service implementations (polymorphism)?**
-   - Discuss caching, auditing, testing, and feature flags
-
-5. **How do you handle complex business workflows that span multiple services?**
-   - Explore orchestration, saga patterns, and distributed transactions
-
-### Practical Activities:
-
-1. **Implement business validation** for complex rules (e.g., seasonal pricing)
-2. **Create DTOs** for different operations (create, update, search)
-3. **Build service orchestration** for complex workflows
-4. **Implement caching decorator** for performance optimization
-5. **Write comprehensive unit tests** for business logic
-6. **Add configuration-based features** (country-specific logic)
-
-### Advanced Topics for Further Study:
-
-1. **CQRS Pattern** - Separating command and query responsibilities
-2. **Mediator Pattern** - Decoupling service calls
-3. **Specification Pattern** - Encapsulating business rules
-4. **Saga Pattern** - Managing distributed transactions
-5. **Event Sourcing** - Storing business events instead of current state
-6. **Domain-Driven Design** - Advanced business logic organization
-
----
-
-## Summary
-
-The Service Layer is the **brain** of your application where business logic lives. Key takeaways:
-
-1. **Business Logic Centralization**: All business rules in one place
-2. **DTO Pattern**: Control data flow and API contracts
-3. **Service Orchestration**: Coordinate complex business workflows
-4. **Polymorphism**: Multiple implementations for different scenarios
-5. **Configuration Awareness**: Environment-specific business logic
-6. **Error Handling**: Proper exception management and business rule violations
-7. **Testability**: Easy to unit test business logic in isolation
-
-The Service Layer provides the business intelligence that makes your application valuable and differentiates it from a simple CRUD application.
+**Next**: Move to Web Layer to build controllers that use these services!

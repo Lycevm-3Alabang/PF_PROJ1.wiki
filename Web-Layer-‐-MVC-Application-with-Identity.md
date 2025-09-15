@@ -1,4 +1,4 @@
-# Web Layer - MVC Application with Identity
+
 
 ## Learning Objectives
 By the end of this lesson, students will understand:

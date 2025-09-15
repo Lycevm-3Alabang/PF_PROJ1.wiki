@@ -1,16 +1,16 @@
-# Repository Layer - Complete Lesson Plan & Discussion
+# Repository Layer - Shoe Inventory Management System
 
 ## Learning Objectives
 By the end of this lesson, students will understand:
-- Data access layer fundamentals and responsibilities
-- Entity Framework Core concepts and implementation
-- Repository pattern theory and practical application
-- Database design principles and relationships
-- Factory pattern for design-time operations
-- Domain modeling and data annotations
-- LINQ and async/await in data operations
-- Database migrations and seeding
-- Performance considerations in data access
+- Data access layer for inventory management systems
+- Entity Framework Core for complex business relationships
+- Database design for inventory operations (purchase orders, pull-outs)
+- Modern approach: Using DbContext directly (no repository abstraction)
+- Domain modeling for inventory entities
+- Data annotations vs validation annotations distinction
+- LINQ and async/await in inventory operations
+- Database migrations and seeding inventory data
+- Performance considerations in inventory data access
 
 ---
 
@@ -18,7 +18,7 @@ By the end of this lesson, students will understand:
 
 ### 1.1 What is a Data Access Layer?
 
-The **Data Access Layer (DAL)** is responsible for all communication between your application and the database. It abstracts the complexity of data storage and retrieval.
+The **Data Access Layer (DAL)** is responsible for all communication between your inventory management application and the database. It handles complex inventory operations including purchase orders, stock pull-outs, and supplier management.
 
 #### Key Responsibilities:
 - **Data Persistence**: Saving data to storage
@@ -83,23 +83,31 @@ public class ShoeRepository : IShoeRepository
 // EF Core's DbContext IS ALREADY A REPOSITORY!
 public class ShoeShopDbContext : DbContext
 {
-    public DbSet<Shoe> Shoes { get; set; }  // Repository methods built-in:
+    // Inventory entities
+    public DbSet<Shoe> Shoes { get; set; }
+    public DbSet<ShoeColorVariation> ShoeColorVariations { get; set; }
+    public DbSet<PurchaseOrder> PurchaseOrders { get; set; }
+    public DbSet<PurchaseOrderItem> PurchaseOrderItems { get; set; }
+    public DbSet<StockPullOut> StockPullOuts { get; set; }
+    public DbSet<Supplier> Suppliers { get; set; }
     
-    // Add(), Update(), Remove(), Find(), Where(), Include(), etc.
+    // Repository methods built-in: Add(), Update(), Remove(), Find(), Where(), Include(), etc.
     // SaveChanges() = Unit of Work pattern
 }
 
-// Service uses DbContext directly
-public class ShoeService : IShoeService
+// Service uses DbContext directly for inventory operations
+public class InventoryService : IInventoryService
 {
     private readonly ShoeShopDbContext _context;
     
-    public async Task<ShoeDto> GetShoeByIdAsync(int id)
+    public async Task<IEnumerable<ShoeDto>> GetLowStockShoesAsync()
     {
-        var shoe = await _context.Shoes
-            .Include(s => s.ColorVariations)  // Full EF Core power
-            .FirstOrDefaultAsync(s => s.Id == id);
-        return MapToDto(shoe);
+        var lowStockShoes = await _context.ShoeColorVariations
+            .Include(scv => scv.Shoe)
+            .Where(scv => scv.StockQuantity <= scv.ReorderLevel)
+            .Select(scv => scv.Shoe)
+            .ToListAsync();
+        return lowStockShoes.Select(MapToDto);
     }
 }
 ```
@@ -113,7 +121,42 @@ Uses a separate mapper class to convert between domain objects and database reco
 
 ---
 
-## Lesson 2: Domain Modeling Fundamentals
+## Lesson 2: Inventory Management Database Design
+
+### 2.1 Inventory System Requirements
+
+Our inventory management system needs to handle:
+- **Shoes & Variations**: Products with different colors and stock levels
+- **Purchase Orders**: Ordering new inventory from suppliers
+- **Stock Pull-Outs**: Removing inventory with reasons (damaged, returned, promotional)
+- **Suppliers**: Managing vendor information
+- **Users**: Admin, Manager, Staff roles
+
+### 2.2 Complete Database Schema
+
+```sql
+-- Core inventory tables
+Shoes: Id, Name, Brand, Cost, Price, Description, ImageUrl, IsActive, CreatedDate
+
+ShoeColorVariations: Id, ShoeId, ColorName, HexCode, StockQuantity, ReorderLevel, IsActive
+
+-- Purchase order system
+PurchaseOrders: Id, OrderNumber, SupplierId, OrderDate, ExpectedDate, Status, TotalAmount
+
+PurchaseOrderItems: Id, PurchaseOrderId, ShoeColorVariationId, QuantityOrdered, QuantityReceived, UnitCost
+
+Suppliers: Id, Name, ContactEmail, ContactPhone, Address, IsActive
+
+-- Pull-out system  
+StockPullOuts: Id, ShoeColorVariationId, Quantity, Reason, ReasonDetails, RequestedBy, ApprovedBy, PullOutDate, Status
+
+-- User management
+Users: AspNetCore Identity tables + FirstName, LastName, Role
+```
+
+---
+
+## Lesson 3: Domain Modeling Fundamentals
 
 ### 2.1 What are Domain Models?
 
